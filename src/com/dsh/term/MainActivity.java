@@ -12,6 +12,7 @@ import android.view.Gravity;
 import android.view.ViewGroup;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -48,6 +49,24 @@ public class MainActivity extends Activity {
     };
     private static final int PORT = 7682;
     private static final String TERM_URL = "http://127.0.0.1:" + PORT + "/";
+
+    // tmux 开了 mouse 后 xterm 会关掉自带触摸滚动，这里把上下滑动翻译成滚轮事件
+    private static final String TOUCH_JS =
+            "(function(){if(window.__dshTouch)return;window.__dshTouch=1;"
+                    + "var lastY=0,acc=0;"
+                    + "function root(e){var t=e.target;return t&&t.closest?t.closest('.xterm'):null;}"
+                    + "document.addEventListener('touchstart',function(e){"
+                    + "if(e.touches.length!==1||!root(e))return;"
+                    + "lastY=e.touches[0].clientY;acc=0;},{passive:true,capture:true});"
+                    + "document.addEventListener('touchmove',function(e){"
+                    + "if(e.touches.length!==1)return;var x=root(e);if(!x)return;"
+                    + "var y=e.touches[0].clientY,cx=e.touches[0].clientX;acc+=lastY-y;lastY=y;"
+                    + "while(acc>=36){acc-=36;fire(x,cx,y,-120);}"
+                    + "while(acc<=-36){acc+=36;fire(x,cx,y,120);}"
+                    + "},{passive:true,capture:true});"
+                    + "function fire(el,cx,cy,dy){el.dispatchEvent(new WheelEvent('wheel',"
+                    + "{deltaY:dy,deltaMode:0,clientX:cx,clientY:cy,bubbles:true,cancelable:true}));}"
+                    + "})()";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView status;
@@ -124,6 +143,7 @@ public class MainActivity extends Activity {
 
             ensureChinese();
             ensureTmux();
+            ensureExtras();
             startSessionHost();
 
             if (!portOpen()) {
@@ -275,6 +295,18 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 幂等小配置：npm 国内镜像、tmux 鼠标滚动。 */
+    private void ensureExtras() throws IOException {
+        File npmrc = new File(rootfs, "root/.npmrc");
+        if (!npmrc.exists()) {
+            // pnpm/npm 默认源在国内经常拉不到包
+            writeFile("root/.npmrc", "registry=https://registry.npmmirror.com/\n");
+        }
+        // mouse on：让注入的滑动手势转成的滚轮事件去滚 tmux 的回滚区
+        writeFile("root/.tmux.conf",
+                "set -g mouse on\nset -g history-limit 50000\n");
+    }
+
     /** 在 proot 里跑一段 bash 脚本（rootfs 根目录），返回退出码。 */
     private int runProotBash(String script, String logName, int timeoutMinutes) throws IOException {
         List<String> cmd = prootArgs("/");
@@ -410,6 +442,12 @@ public class MainActivity extends Activity {
                 s.setDomStorageEnabled(true);
                 s.setMediaPlaybackRequiresUserGesture(false);
                 s.setTextZoom(100);
+                web.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        view.evaluateJavascript(TOUCH_JS, null);
+                    }
+                });
                 LinearLayout root = new LinearLayout(MainActivity.this);
                 root.setOrientation(LinearLayout.VERTICAL);
                 root.setBackgroundColor(Color.BLACK);

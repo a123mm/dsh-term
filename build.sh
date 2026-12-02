@@ -27,7 +27,7 @@ aapt2 link \
     -I "$FRAMEWORK_RES" \
     --manifest AndroidManifest.xml \
     -A assets \
-    --version-code 6 --version-name 6.0 \
+    --version-code 7 --version-name 7.0 \
     --min-sdk-version 26 --target-sdk-version 28 \
     -o "$OUT/base.apk"
 
